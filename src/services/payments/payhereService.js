@@ -216,7 +216,7 @@ function verifyNotifySignature({
 function classifyNotifyStatus(statusCode) {
   const code = normalizeValue(statusCode);
   if (code === "2") return "success";
-  if (code === "0") return "pending";
+  if (code === "0" || code === "3") return "pending";
   if (code === "-1") return "canceled";
   if (code === "-2") return "failed";
   if (code === "-3") return "chargedback";
@@ -225,23 +225,57 @@ function classifyNotifyStatus(statusCode) {
 
 function classifyMerchantStatus(status) {
   const normalized = normalizeValue(status).toUpperCase();
-  if (normalized === "RECEIVED") return "success";
+  if (["RECEIVED", "CAPTURED", "SETTLED", "SUCCESS"].includes(normalized)) {
+    return "success";
+  }
   if (normalized === "CHARGEBACKED") return "chargedback";
   if (normalized === "REFUNDED") return "refunded";
-  if (normalized === "HOLD" || normalized === "REFUND REQUESTED") return "pending";
+  if (["CANCELED", "CANCELLED"].includes(normalized)) return "canceled";
+  if (["FAILED", "DECLINED"].includes(normalized)) return "failed";
+  if (
+    ["HOLD", "AUTHORIZED", "AUTHORISED", "REFUND REQUESTED"].includes(
+      normalized,
+    )
+  ) {
+    return "pending";
+  }
   return "pending";
 }
 
 function pickBestPayment(payments = []) {
   if (!Array.isArray(payments) || !payments.length) return null;
   const ranked = [...payments].sort((a, b) => {
-    const rank = (status) =>
-      classifyMerchantStatus(status) === "success" ? 2 : 1;
+    const rank = (status) => {
+      const classified = classifyMerchantStatus(status);
+      if (classified === "success") return 3;
+      if (classified === "pending") return 2;
+      return 1;
+    };
     const byStatus = rank(b?.status) - rank(a?.status);
     if (byStatus !== 0) return byStatus;
     return new Date(b?.date || 0) - new Date(a?.date || 0);
   });
   return ranked[0];
+}
+
+function getMerchantRequestHeaders(extraHeaders = {}) {
+  return {
+    Accept: "application/json",
+    "User-Agent": "VenpaaOnlineAPI/1.0 (+https://onlineapi.venpaa.lk)",
+    ...extraHeaders,
+  };
+}
+
+function formatApiError(error) {
+  const status = error?.response?.status;
+  const data = error?.response?.data;
+  if (typeof data === "string" && data.trim().startsWith("<")) {
+    return `HTTP ${status || "error"} HTML response (possible Cloudflare/WAF block or IP not whitelisted)`;
+  }
+  if (status) {
+    return `HTTP ${status}: ${typeof data === "object" ? JSON.stringify(data) : data || error.message}`;
+  }
+  return error?.message || "Unknown PayHere API error";
 }
 
 async function getAccessToken() {
@@ -262,10 +296,10 @@ async function getAccessToken() {
     `${getMerchantApiBase()}/merchant/v1/oauth/token`,
     "grant_type=client_credentials",
     {
-      headers: {
+      headers: getMerchantRequestHeaders({
         Authorization: `Basic ${basicAuth}`,
         "Content-Type": "application/x-www-form-urlencoded",
-      },
+      }),
       timeout: 20000,
     },
   );
@@ -292,10 +326,10 @@ async function searchPaymentsByOrderId(orderId) {
   const requestSearch = async (token) =>
     axios.get(`${getMerchantApiBase()}/merchant/v1/payment/search`, {
       params: { order_id: orderRef },
-      headers: {
+      headers: getMerchantRequestHeaders({
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
-      },
+      }),
       timeout: 20000,
     });
 
@@ -333,4 +367,5 @@ module.exports = {
   classifyMerchantStatus,
   pickBestPayment,
   searchPaymentsByOrderId,
+  formatApiError,
 };

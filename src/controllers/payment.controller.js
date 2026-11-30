@@ -270,18 +270,30 @@ async function confirmPayHereOrder(record, isPickAndCollect) {
       return record;
     }
 
-    if (classified === "chargedback" || classified === "refunded") {
+    if (
+      ["chargedback", "refunded", "failed", "canceled", "pending"].includes(
+        classified,
+      )
+    ) {
+      const existingPayload = parseJsonField(record.payment_payload);
       await record.update({
-        payment_payload: { source: "payhere_retrieval", ...payment },
+        payment_payload: {
+          ...existingPayload,
+          source: "payhere_retrieval",
+          ...payment,
+        },
         payment_status: classified,
         updated_at: new Date(),
       });
       await record.reload();
+      console.log(
+        `ℹ️ PayHere retrieval recorded status=${classified} (raw=${payment.status}) for order ${orderId}`,
+      );
     }
   } catch (error) {
     console.error(
       `❌ PayHere retrieval failed for order ${orderId}:`,
-      error.response?.data || error.message,
+      payhereService.formatApiError(error),
     );
   }
 
@@ -313,7 +325,7 @@ exports.payhereNotify = async (req, res) => {
       })
     ) {
       console.error(
-        "❌ PayHere notify: Invalid md5sig or merchant_id. Ignoring.",
+        `❌ PayHere notify: Invalid md5sig or merchant_id for order=${orderId}, merchant=${body.merchant_id}, amount=${body.payhere_amount}, currency=${body.payhere_currency}, status=${statusCode}. Ignoring.`,
       );
       return res.status(400).send("Invalid signature");
     }
@@ -368,13 +380,44 @@ exports.payhereNotify = async (req, res) => {
 
 exports.payhereReturn = async (req, res) => {
   console.log("--- PayHere Return Callback ---");
-  const order_id = req.body?.order_id || req.query?.order_id || null;
-  console.log(`📩 PayHere return redirect received for order: ${order_id}`);
+  try {
+    const order_id =
+      payhereService.normalizeValue(
+        req.body?.order_id || req.query?.order_id,
+      ) || null;
+    console.log(`📩 PayHere return redirect received for order: ${order_id}`);
 
-  res.status(200).json({
-    message: "Payment return received. Please check your order status.",
-    order_id,
-  });
+    if (!order_id) {
+      return res.status(200).json({
+        message: "Payment return received. Please check your order status.",
+        order_id: null,
+      });
+    }
+
+    let { record, isPickAndCollect } = await findOrderRecord(order_id);
+    if (!record) {
+      return res.status(404).json({
+        message: "Order not found for PayHere return.",
+        order_id,
+      });
+    }
+
+    record = await confirmPayHereOrder(record, isPickAndCollect);
+    return res.status(200).json({
+      message:
+        record.payment_status === "success"
+          ? "PayHere payment verified and confirmed"
+          : "Payment return received. Please check your order status.",
+      order_id,
+      payment_status: record.payment_status,
+      verified: record.payment_status === "success",
+    });
+  } catch (error) {
+    console.error("❌ Error processing PayHere return:", error.message);
+    return res.status(500).json({
+      message: "Error processing PayHere return callback",
+    });
+  }
 };
 
 exports.payhereCancel = (req, res) => {
