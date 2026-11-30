@@ -259,9 +259,14 @@ function pickBestPayment(payments = []) {
 }
 
 function getMerchantRequestHeaders(extraHeaders = {}) {
+  const publicBase = getPublicApiBase();
+  const userAgent = publicBase
+    ? `VenpaaOnlineAPI/1.0 (+${publicBase})`
+    : "VenpaaOnlineAPI/1.0";
+
   return {
     Accept: "application/json",
-    "User-Agent": "VenpaaOnlineAPI/1.0 (+https://onlineapi.venpaa.lk)",
+    "User-Agent": userAgent,
     ...extraHeaders,
   };
 }
