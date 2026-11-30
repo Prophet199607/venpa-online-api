@@ -29,6 +29,19 @@ const {
   cancelCodOrder,
 } = require("../../services/orders/codManagementService");
 
+const PAYMENT_TYPE_LABELS = {
+  1: "COD",
+  2: "PayHere",
+  3: "Mintpay",
+  4: "Koko",
+};
+
+function resolvePaymentTypeLabel(type) {
+  if (type === null || type === undefined) return "Unknown";
+  const num = Number(type);
+  return PAYMENT_TYPE_LABELS[num] || String(type);
+}
+
 
 exports.getAllOrders = async (req, res, next) => {
   try {
@@ -217,6 +230,8 @@ exports.getAllOrders = async (req, res, next) => {
       }
       result.totals = totals;
       result.raw_payload = payload;
+      result.payment_type_label = resolvePaymentTypeLabel(result.type);
+      result.payment_type_name = result.payment_type_label;
 
       return result;
     });
@@ -286,6 +301,9 @@ exports.getAllOrders = async (req, res, next) => {
         codCharge: 0,
         courierCharge: 0,
       };
+
+      result.payment_type_label = resolvePaymentTypeLabel(result.type);
+      result.payment_type_name = result.payment_type_label;
 
       return result;
     });
@@ -432,6 +450,8 @@ exports.getOrderById = async (req, res, next) => {
         source,
         type: json.type,
         type_name: json.type_name,
+        payment_type_label: resolvePaymentTypeLabel(json.type),
+        payment_type_name: resolvePaymentTypeLabel(json.type),
         status: json.status,
         payment_status: json.payment_status,
         created_at: json.created_at,
@@ -533,6 +553,8 @@ exports.getOrderById = async (req, res, next) => {
         source,
         type: pc.type,
         type_name: pc.type_name || "pick & collect",
+        payment_type_label: resolvePaymentTypeLabel(pc.type),
+        payment_type_name: resolvePaymentTypeLabel(pc.type),
         location: pc.location,
         location_name: pc.location_name,
         status: pc.status,

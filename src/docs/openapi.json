@@ -3492,6 +3492,197 @@
         }
       }
     },
+    "/api/v1/orders/pending": {
+      "get": {
+        "summary": "Get all pending / non-success payment orders (Admin/Management)",
+        "description": "Returns all delivery (checkout) and pick & collect orders where payment_status is NOT 'success' (e.g., pending, failed, canceled, chargedback, refunded, or null).",
+        "tags": ["Order Management"],
+        "parameters": [
+          {
+            "name": "payment_status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by non-success payment status (comma-separated allowed, e.g., pending,failed,canceled,unknown). Values equal to 'success' are excluded."
+          },
+          {
+            "name": "payment_type",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [1, 2, 3, 4]
+            },
+            "description": "Filter by payment type: 1 = COD, 2 = PayHere, 3 = Mintpay, 4 = Koko"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "processing",
+                "confirmed",
+                "shipped",
+                "delivery",
+                "canceled"
+              ]
+            },
+            "description": "Filter by order status"
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [1, 2, 3]
+            },
+            "description": "Order Source Device: 1 = Android, 2 = Ios, 3 = Web"
+          },
+          {
+            "name": "order_type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["delivery", "pick_and_collect"]
+            },
+            "description": "Filter by order fulfillment type"
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Filter orders created on or after YYYY-MM-DD"
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Filter orders created on or before YYYY-MM-DD"
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter Pick & Collect orders by location code"
+          },
+          {
+            "name": "location_name",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter Pick & Collect orders by location name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A list of orders whose payment_status is not 'success'",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "record_type": { "type": "string" },
+                      "id": { "type": "integer" },
+                      "order_id": { "type": "integer" },
+                      "user_id": { "type": "integer" },
+                      "customer_name": { "type": "string" },
+                      "device": { "type": "integer", "nullable": true },
+                      "source": { "type": "string" },
+                      "type": { "type": "integer" },
+                      "type_name": { "type": "string" },
+                      "payment_type_label": { "type": "string" },
+                      "status": { "type": "string" },
+                      "payment_status": { "type": "string", "nullable": true },
+                      "payment_payload": { "type": "string", "nullable": true },
+                      "raw_payment_payload": {
+                        "type": "object",
+                        "nullable": true
+                      },
+                      "amount": { "type": "number" },
+                      "totals": { "type": "object" },
+                      "created_at": { "type": "string", "format": "date-time" },
+                      "updated_at": { "type": "string", "format": "date-time" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/pending/{order_id}": {
+      "get": {
+        "summary": "Get complete pending / non-success order details by ID",
+        "description": "Returns full order details including payment_payload, products, totals, user, and source data for a Checkout or Pick & Collect order whose payment_status is not 'success'.",
+        "tags": ["Order Management"],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The unique Order ID (checkout order_id or pick_and_collect_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Complete pending/non-success order details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "record_type": { "type": "string", "example": "checkout" },
+                    "id": { "type": "integer" },
+                    "order_id": { "type": "integer" },
+                    "user_id": { "type": "integer" },
+                    "customer_name": { "type": "string" },
+                    "device": { "type": "integer", "nullable": true },
+                    "source": { "type": "string" },
+                    "type": { "type": "integer" },
+                    "type_name": { "type": "string" },
+                    "payment_type_label": { "type": "string" },
+                    "location": { "type": "string" },
+                    "location_name": { "type": "string" },
+                    "status": { "type": "string" },
+                    "payment_status": { "type": "string", "nullable": true },
+                    "payment_payload": { "type": "object", "nullable": true },
+                    "raw_payment_payload": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "payload_items": {
+                      "type": "array",
+                      "items": { "type": "object" }
+                    },
+                    "totals": { "type": "object" }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Pending order not found (or already has payment_status = 'success')"
+          }
+        }
+      }
+    },
     "/api/v1/orders/{order_id}": {
       "get": {
         "summary": "Get complete order details by ID",
@@ -3553,6 +3744,10 @@
                     },
                     "status": {
                       "type": "string"
+                    },
+                    "payment_status": {
+                      "type": "string",
+                      "nullable": true
                     },
                     "payload_items": {
                       "type": "array",
