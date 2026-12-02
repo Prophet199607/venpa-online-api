@@ -134,6 +134,7 @@ async function verifyWithMintpay(record, fallbackPurchaseId = null) {
       purchaseId,
       orderId: purchase.orderId,
       totalPrice: purchase.totalPrice,
+      channel: purchase.channel,
     };
   } catch (error) {
     console.error(
@@ -142,6 +143,38 @@ async function verifyWithMintpay(record, fallbackPurchaseId = null) {
     );
     return { verified: false, status: "unknown", rawStatus: null, purchaseId };
   }
+}
+
+function buildMintpayPayload(record, req, verification, paymentStatus = null) {
+  const existingPaymentPayload = parseJsonField(record.payment_payload);
+  return {
+    ...existingPaymentPayload,
+    body: req.body,
+    query: req.query,
+    purchase_id:
+      verification.purchaseId || existingPaymentPayload?.purchase_id || null,
+    redirect_url: existingPaymentPayload?.redirect_url,
+    mintpay_status: verification.rawStatus,
+    verified_with_mintpay: true,
+    total_price: verification.totalPrice,
+    ...(verification.channel ? { channel: verification.channel } : {}),
+    ...(paymentStatus ? { payment_status: paymentStatus } : {}),
+  };
+}
+
+async function applyMintpayNonSuccess(record, req, verification) {
+  const paymentPayload = buildMintpayPayload(
+    record,
+    req,
+    verification,
+    verification.status,
+  );
+  await record.update({
+    payment_payload: paymentPayload,
+    payment_status: verification.status,
+    updated_at: new Date(),
+  });
+  return paymentPayload;
 }
 
 async function handleOrderSuccess(record, isPickAndCollect, payload = {}) {
@@ -463,17 +496,11 @@ exports.mintpaySuccess = async (req, res) => {
     const verification = await verifyWithMintpay(record, fallbackPurchaseId);
 
     if (verification.status === "success") {
-      const existingPaymentPayload = parseJsonField(record.payment_payload);
-      await handleOrderSuccess(record, isPickAndCollect, {
-        ...existingPaymentPayload,
-        body: req.body,
-        query: req.query,
-        purchase_id: verification.purchaseId,
-        redirect_url: existingPaymentPayload?.redirect_url,
-        mintpay_status: verification.rawStatus,
-        verified_with_mintpay: true,
-        total_price: verification.totalPrice,
-      });
+      await handleOrderSuccess(
+        record,
+        isPickAndCollect,
+        buildMintpayPayload(record, req, verification),
+      );
       console.log(`✅ Mintpay payment verified & confirmed: ${order_id}`);
       return res.status(200).json({
         message: "Mintpay payment verified and confirmed",
@@ -482,37 +509,19 @@ exports.mintpaySuccess = async (req, res) => {
       });
     }
 
-    if (verification.status === "failed") {
-      await record.update({
-        payment_payload: { body: req.body, query: req.query },
-        payment_status: "failed",
-        updated_at: new Date(),
-      });
+    if (
+      verification.status === "failed" ||
+      verification.status === "canceled"
+    ) {
+      await applyMintpayNonSuccess(record, req, verification);
       console.warn(
-        `❌ Mintpay reports FAILED for order ${order_id} on success redirect.`,
+        `⚠️ Mintpay reports ${verification.status.toUpperCase()} for order ${order_id} on success redirect.`,
       );
       return res.status(200).json({
-        message: "Mintpay reports this payment as failed",
+        message: `Mintpay reports this payment as ${verification.status}`,
         order_id,
         verified: true,
-        payment_status: "failed",
-      });
-    }
-
-    if (verification.status === "canceled") {
-      await record.update({
-        payment_payload: { body: req.body, query: req.query },
-        payment_status: "canceled",
-        updated_at: new Date(),
-      });
-      console.warn(
-        `⚠️ Mintpay reports CANCELED for order ${order_id} on success redirect.`,
-      );
-      return res.status(200).json({
-        message: "Mintpay reports this payment as canceled",
-        order_id,
-        verified: true,
-        payment_status: "canceled",
+        payment_status: verification.status,
       });
     }
 
@@ -584,17 +593,11 @@ exports.mintpayFailed = async (req, res) => {
     const verification = await verifyWithMintpay(record, fallbackPurchaseId);
 
     if (verification.status === "success") {
-      const existingPaymentPayload = parseJsonField(record.payment_payload);
-      await handleOrderSuccess(record, isPickAndCollect, {
-        ...existingPaymentPayload,
-        body: req.body,
-        query: req.query,
-        purchase_id: verification.purchaseId,
-        redirect_url: existingPaymentPayload?.redirect_url,
-        mintpay_status: verification.rawStatus,
-        verified_with_mintpay: true,
-        total_price: verification.totalPrice,
-      });
+      await handleOrderSuccess(
+        record,
+        isPickAndCollect,
+        buildMintpayPayload(record, req, verification),
+      );
       console.log(
         `✅ Mintpay verified SUCCESS despite fail redirect: ${order_id}`,
       );
@@ -610,11 +613,7 @@ exports.mintpayFailed = async (req, res) => {
       verification.status === "failed" ||
       verification.status === "canceled"
     ) {
-      await record.update({
-        payment_payload: { body: req.body, query: req.query },
-        payment_status: verification.status,
-        updated_at: new Date(),
-      });
+      await applyMintpayNonSuccess(record, req, verification);
       console.log(
         `⚠️ Mintpay confirmed ${verification.status.toUpperCase()}: ${order_id}`,
       );

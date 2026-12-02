@@ -325,23 +325,35 @@ async function getPurchaseStatus(purchaseId) {
     );
 
     const data = unwrapData(response.data);
+    const envelopeMessage = normalizeStatus(response.data?.message);
+    const classifiedStatus =
+      data && typeof data === "object" ? classifyStatus(data.status) : "";
+
+    // Mintpay returns message: "Failed" alongside data.status: "Rejected" when a
+    // purchase fails/is rejected; only envelopeMessage === "success" may confirm "success".
+    const isVerifiedSuccess =
+      envelopeMessage === "success" && classifiedStatus === "success";
+    const isVerifiedNonSuccess =
+      classifiedStatus === "failed" ||
+      classifiedStatus === "canceled" ||
+      (envelopeMessage === "success" && classifiedStatus === "pending");
 
     if (
-      response.data?.message !== "Success" ||
       !data ||
-      typeof data !== "object"
+      typeof data !== "object" ||
+      (!isVerifiedSuccess && !isVerifiedNonSuccess)
     ) {
       return {
         verified: false,
         status: "unknown",
-        rawStatus: response.data?.message || "Unknown",
+        rawStatus: data?.status || response.data?.message || "Unknown",
         purchaseId,
       };
     }
 
     return {
       verified: true,
-      status: classifyStatus(data.status),
+      status: classifiedStatus,
       rawStatus: data.status,
       purchaseId,
       orderId: data.order_id,
